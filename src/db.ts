@@ -1,7 +1,6 @@
 import { JsonDB, Config } from "node-json-db";
 import type { Order, Product, User } from "./types";
 
-// data/db.json, sauvegardé à chaque push, lisible par un humain
 export const db = new JsonDB(new Config("data/db", true, true, "/"));
 
 const USERS: User[] = [
@@ -15,7 +14,6 @@ const PRODUCTS: Product[] = [
     { id: 3, name: "Écran 27 pouces", stock: 3 },
 ];
 
-// données de départ, écrites seulement au premier lancement
 export async function seed(): Promise<void> {
     if (!(await db.exists("/users"))) await db.push("/users", USERS);
     if (!(await db.exists("/products"))) await db.push("/products", PRODUCTS);

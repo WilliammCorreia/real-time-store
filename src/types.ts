@@ -8,16 +8,16 @@ export type User = {
 export type Product = {
     id: number;
     name: string;
-    stock: number; // quantité disponible
+    stock: number;
 };
 
 export type Status = "preparing" | "shipped" | "delivered" | "cancelled";
 
 export type Order = {
     id: number;
-    userId: User["id"]; // client qui commande
-    productId: Product["id"]; // produit commandé
+    userId: User["id"];
+    productId: Product["id"];
     quantity: number;
     status: Status;
-    createdAt: string; // date au format ISO
+    createdAt: string;
 };

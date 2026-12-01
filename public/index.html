@@ -44,7 +44,6 @@
 
     <script>
         const LABELS = { preparing: "En préparation", shipped: "Expédiée", delivered: "Livrée", cancelled: "Annulée" };
-        // action proposée selon le statut actuel
         const ACTIONS = {
             preparing: [["shipped", "Expédier"], ["cancelled", "Annuler"]],
             shipped: [["delivered", "Livrer"]],
@@ -131,7 +130,6 @@
                     quantity: Number(document.getElementById("quantity").value),
                 }),
             });
-            // pas de rendu ici : la commande arrive par le flux SSE
             if (!res.ok) errorEl.textContent = (await res.json()).error;
         };
 
@@ -149,7 +147,6 @@
             }
             for (const order of orderList) renderOrder(order);
 
-            // une seule connexion pour tous les événements de la boutique
             const source = new EventSource("/stream");
             const stateEl = document.getElementById("state");
             source.onopen = () => stateEl.textContent = "connecté";

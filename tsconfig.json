@@ -7,7 +7,6 @@
     "target": "esnext",
     "types": ["node"],
 
-    // Stricter Typechecking Options
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
 

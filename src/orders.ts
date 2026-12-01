@@ -3,11 +3,10 @@ import { db } from "./db";
 import { broadcast, endOrderStreams, orderStream } from "./sse";
 import type { Order, Product, Status, User } from "./types";
 
-const DELIVERY_DELAY = 20_000; // F5 : livrée 20 s après l'expédition
+const DELIVERY_DELAY = 20_000;
 
 const STATUSES: Status[] = ["preparing", "shipped", "delivered", "cancelled"];
 
-// statuts possibles depuis chaque statut : un pas à la fois, sans retour en arrière
 const NEXT: Record<Status, Status[]> = {
     preparing: ["shipped", "cancelled"],
     shipped: ["delivered"],
@@ -23,7 +22,6 @@ function isStatus(value: unknown): value is Status {
     return STATUSES.includes(value as Status);
 }
 
-// renvoie les champs du body s'ils sont tous valides, sinon null
 function parseBody(body: unknown): Pick<Order, "userId" | "productId" | "quantity"> | null {
     const { userId, productId, quantity } = (body ?? {}) as Partial<Order>;
     if (!isPositiveInt(userId)) return null;
@@ -36,7 +34,6 @@ function nextId(orders: Order[]): number {
     return Math.max(0, ...orders.map((o) => o.id)) + 1;
 }
 
-// ajoute delta au stock du produit et prévient les abonnés
 async function changeStock(productId: Product["id"], delta: number): Promise<void> {
     const index = await db.getIndex("/products", productId);
     const product = await db.getObject<Product>(`/products[${index}]`);
@@ -51,7 +48,6 @@ async function setStatus(index: number, order: Order, status: Status): Promise<O
 
     if (status === "cancelled") {
         broadcast("order-cancelled", updated, updated.id);
-        // F4 : le stock est rendu au produit
         await changeStock(updated.productId, updated.quantity);
     } else {
         broadcast("order-updated", updated, updated.id);
@@ -66,20 +62,17 @@ async function deliver(id: Order["id"]): Promise<void> {
     const index = await db.getIndex("/orders", id);
     if (index === -1) return;
     const order = await db.getObject<Order>(`/orders[${index}]`);
-    // déjà livrée à la main entre-temps
     if (order.status !== "shipped") return;
     await setStatus(index, order, "delivered");
     console.log(`Order ${id} delivered`);
 }
 
-// F5 : la livraison est simulée par le serveur
 function scheduleDelivery(id: Order["id"]): void {
     setTimeout(() => {
         deliver(id).catch(console.error);
     }, DELIVERY_DELAY);
 }
 
-// au redémarrage, on relance le minuteur des commandes encore expédiées
 export async function resumeDeliveries(): Promise<void> {
     const orders = await db.getObject<Order[]>("/orders");
     for (const order of orders) {
@@ -141,7 +134,6 @@ ordersRouter.post("/", async (req, res) => {
     res.status(201).json(order);
 });
 
-// body : { "status": "shipped" | "delivered" | "cancelled" }
 ordersRouter.patch("/:id", async (req, res) => {
     const { status } = (req.body ?? {}) as Partial<Order>;
     if (!isStatus(status)) {

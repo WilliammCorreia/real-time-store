@@ -69,11 +69,9 @@
                 `${order.quantity} × ${product.name} — passée le ${new Date(order.createdAt).toLocaleString()}`;
             render(order);
 
-            // le serveur n'envoie que les événements de cette commande
             const source = new EventSource(`/orders/${id}/stream`);
             source.onopen = () => stateEl.textContent = "connecté";
             source.onerror = () => {
-                // fermé par le serveur (204) : plus de reconnexion
                 stateEl.textContent = source.readyState === EventSource.CLOSED ? "terminé" : "coupure, reconnexion…";
             };
 
@@ -84,7 +82,6 @@
                 });
             }
 
-            // commande livrée ou annulée : on ferme, le navigateur ne se reconnecte plus
             source.addEventListener("end", () => {
                 log("end", "flux terminé");
                 source.close();

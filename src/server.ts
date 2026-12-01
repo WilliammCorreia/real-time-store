@@ -15,7 +15,6 @@ app.use("/users", usersRouter);
 app.use("/products", productsRouter);
 app.use("/orders", ordersRouter);
 
-// flux SSE de toute la boutique : commandes et stock
 app.get("/stream", globalStream);
 
 async function start(): Promise<void> {
