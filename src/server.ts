@@ -3,6 +3,7 @@ import cors from "cors";
 import { seed } from "./db";
 import { usersRouter } from "./users";
 import { productsRouter } from "./products";
+import { ordersRouter } from "./orders";
 
 const app = express();
 app.use(cors());
@@ -11,6 +12,7 @@ app.use(express.static("public"));
 
 app.use("/users", usersRouter);
 app.use("/products", productsRouter);
+app.use("/orders", ordersRouter);
 
 async function start(): Promise<void> {
     await seed();
