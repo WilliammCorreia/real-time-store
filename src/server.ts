@@ -3,7 +3,7 @@ import cors from "cors";
 import { seed } from "./db";
 import { usersRouter } from "./users";
 import { productsRouter } from "./products";
-import { ordersRouter } from "./orders";
+import { ordersRouter, resumeDeliveries } from "./orders";
 
 const app = express();
 app.use(cors());
@@ -16,6 +16,7 @@ app.use("/orders", ordersRouter);
 
 async function start(): Promise<void> {
     await seed();
+    await resumeDeliveries();
 
     const PORT = Number(process.env.PORT) || 3000;
     app.listen(PORT, () =>

@@ -1,9 +1,25 @@
 import { Router } from "express";
 import { db } from "./db";
-import type { Order, Product, User } from "./types";
+import type { Order, Product, Status, User } from "./types";
+
+const DELIVERY_DELAY = 20_000; // F5 : livrée 20 s après l'expédition
+
+const STATUSES: Status[] = ["preparing", "shipped", "delivered", "cancelled"];
+
+// statuts possibles depuis chaque statut : un pas à la fois, sans retour en arrière
+const NEXT: Record<Status, Status[]> = {
+    preparing: ["shipped", "cancelled"],
+    shipped: ["delivered"],
+    delivered: [],
+    cancelled: [],
+};
 
 function isPositiveInt(value: unknown): value is number {
     return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function isStatus(value: unknown): value is Status {
+    return STATUSES.includes(value as Status);
 }
 
 // renvoie les champs du body s'ils sont tous valides, sinon null
@@ -25,6 +41,42 @@ async function changeStock(productId: Product["id"], delta: number): Promise<voi
     const product = await db.getObject<Product>(`/products[${index}]`);
     const updated: Product = { ...product, stock: product.stock + delta };
     await db.push(`/products[${index}]`, updated);
+}
+
+async function setStatus(index: number, order: Order, status: Status): Promise<Order> {
+    const updated: Order = { ...order, status };
+    await db.push(`/orders[${index}]`, updated);
+
+    // F4 : le stock est rendu au produit
+    if (status === "cancelled") await changeStock(updated.productId, updated.quantity);
+
+    if (status === "shipped") scheduleDelivery(updated.id);
+    return updated;
+}
+
+async function deliver(id: Order["id"]): Promise<void> {
+    const index = await db.getIndex("/orders", id);
+    if (index === -1) return;
+    const order = await db.getObject<Order>(`/orders[${index}]`);
+    // déjà livrée à la main entre-temps
+    if (order.status !== "shipped") return;
+    await setStatus(index, order, "delivered");
+    console.log(`Order ${id} delivered`);
+}
+
+// F5 : la livraison est simulée par le serveur
+function scheduleDelivery(id: Order["id"]): void {
+    setTimeout(() => {
+        deliver(id).catch(console.error);
+    }, DELIVERY_DELAY);
+}
+
+// au redémarrage, on relance le minuteur des commandes encore expédiées
+export async function resumeDeliveries(): Promise<void> {
+    const orders = await db.getObject<Order[]>("/orders");
+    for (const order of orders) {
+        if (order.status === "shipped") scheduleDelivery(order.id);
+    }
 }
 
 export const ordersRouter = Router();
@@ -76,4 +128,24 @@ ordersRouter.post("/", async (req, res) => {
     await db.push("/orders[]", order);
     await changeStock(product.id, -data.quantity);
     res.status(201).json(order);
+});
+
+// body : { "status": "shipped" | "delivered" | "cancelled" }
+ordersRouter.patch("/:id", async (req, res) => {
+    const { status } = (req.body ?? {}) as Partial<Order>;
+    if (!isStatus(status)) {
+        res.status(400).json({ error: `status must be one of ${STATUSES.join(", ")}` });
+        return;
+    }
+    const index = await db.getIndex("/orders", Number(req.params.id));
+    if (index === -1) {
+        res.status(404).json({ error: "Order not found" });
+        return;
+    }
+    const order = await db.getObject<Order>(`/orders[${index}]`);
+    if (!NEXT[order.status].includes(status)) {
+        res.status(409).json({ error: `Cannot go from ${order.status} to ${status}` });
+        return;
+    }
+    res.status(200).json(await setStatus(index, order, status));
 });
