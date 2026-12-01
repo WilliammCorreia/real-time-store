@@ -4,7 +4,7 @@ import { seed } from "./db";
 import { usersRouter } from "./users";
 import { productsRouter } from "./products";
 import { ordersRouter, resumeDeliveries } from "./orders";
-import { globalStream } from "./sse";
+import { globalStream, loadHistory } from "./sse";
 
 const app = express();
 app.use(cors());
@@ -20,6 +20,7 @@ app.get("/stream", globalStream);
 
 async function start(): Promise<void> {
     await seed();
+    await loadHistory();
     await resumeDeliveries();
 
     const PORT = Number(process.env.PORT) || 3000;

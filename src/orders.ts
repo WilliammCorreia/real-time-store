@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "./db";
-import { broadcast, orderStream } from "./sse";
+import { broadcast, endOrderStreams, orderStream } from "./sse";
 import type { Order, Product, Status, User } from "./types";
 
 const DELIVERY_DELAY = 20_000; // F5 : livrée 20 s après l'expédition
@@ -58,6 +58,7 @@ async function setStatus(index: number, order: Order, status: Status): Promise<O
     }
 
     if (status === "shipped") scheduleDelivery(updated.id);
+    if (status === "delivered" || status === "cancelled") endOrderStreams(updated);
     return updated;
 }
 
