@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { db } from "./db";
+import { broadcast } from "./sse";
 import type { Order, Product, Status, User } from "./types";
 
 const DELIVERY_DELAY = 20_000; // F5 : livrée 20 s après l'expédition
@@ -35,20 +36,26 @@ function nextId(orders: Order[]): number {
     return Math.max(0, ...orders.map((o) => o.id)) + 1;
 }
 
-// ajoute delta au stock du produit
+// ajoute delta au stock du produit et prévient les abonnés
 async function changeStock(productId: Product["id"], delta: number): Promise<void> {
     const index = await db.getIndex("/products", productId);
     const product = await db.getObject<Product>(`/products[${index}]`);
     const updated: Product = { ...product, stock: product.stock + delta };
     await db.push(`/products[${index}]`, updated);
+    broadcast("stock-updated", updated);
 }
 
 async function setStatus(index: number, order: Order, status: Status): Promise<Order> {
     const updated: Order = { ...order, status };
     await db.push(`/orders[${index}]`, updated);
 
-    // F4 : le stock est rendu au produit
-    if (status === "cancelled") await changeStock(updated.productId, updated.quantity);
+    if (status === "cancelled") {
+        broadcast("order-cancelled", updated);
+        // F4 : le stock est rendu au produit
+        await changeStock(updated.productId, updated.quantity);
+    } else {
+        broadcast("order-updated", updated);
+    }
 
     if (status === "shipped") scheduleDelivery(updated.id);
     return updated;
@@ -126,6 +133,7 @@ ordersRouter.post("/", async (req, res) => {
         createdAt: new Date().toISOString(),
     };
     await db.push("/orders[]", order);
+    broadcast("order-created", order);
     await changeStock(product.id, -data.quantity);
     res.status(201).json(order);
 });

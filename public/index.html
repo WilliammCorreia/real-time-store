@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Boutique - commandes en direct</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
+        th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
+        form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+        .error { color: #b00020; }
+        .stats { color: #555; }
+        #log { font-family: monospace; font-size: .85rem; background: #f5f5f5; padding: .5rem; max-height: 200px; overflow: auto; }
+    </style>
+</head>
+<body>
+    <h1>Boutique</h1>
+    <p class="stats">Flux SSE : <strong id="state">connexion…</strong></p>
+
+    <h2>Produits</h2>
+    <table>
+        <thead><tr><th>ID</th><th>Produit</th><th>Stock</th></tr></thead>
+        <tbody id="products"></tbody>
+    </table>
+
+    <h2>Nouvelle commande</h2>
+    <form id="form">
+        <select id="user"></select>
+        <select id="product"></select>
+        <input id="quantity" type="number" min="1" value="1">
+        <button>Commander</button>
+        <span id="error" class="error"></span>
+    </form>
+
+    <h2>Commandes</h2>
+    <table>
+        <thead><tr><th>ID</th><th>Client</th><th>Produit</th><th>Qté</th><th>Statut</th><th>Actions</th></tr></thead>
+        <tbody id="orders"></tbody>
+    </table>
+
+    <h2>Événements reçus</h2>
+    <div id="log"></div>
+
+    <script>
+        const LABELS = { preparing: "En préparation", shipped: "Expédiée", delivered: "Livrée", cancelled: "Annulée" };
+        // action proposée selon le statut actuel
+        const ACTIONS = {
+            preparing: [["shipped", "Expédier"], ["cancelled", "Annuler"]],
+            shipped: [["delivered", "Livrer"]],
+            delivered: [],
+            cancelled: [],
+        };
+
+        const users = new Map();
+        const products = new Map();
+
+        function cell(tr, value) {
+            const td = document.createElement("td");
+            td.textContent = value;
+            tr.appendChild(td);
+            return td;
+        }
+
+        function renderProduct(product) {
+            products.set(product.id, product);
+            let tr = document.getElementById(`product-${product.id}`);
+            if (!tr) {
+                tr = document.createElement("tr");
+                tr.id = `product-${product.id}`;
+                document.getElementById("products").appendChild(tr);
+            }
+            tr.replaceChildren();
+            cell(tr, product.id);
+            cell(tr, product.name);
+            cell(tr, product.stock);
+        }
+
+        function renderOrder(order) {
+            let tr = document.getElementById(`order-${order.id}`);
+            if (!tr) {
+                tr = document.createElement("tr");
+                tr.id = `order-${order.id}`;
+                document.getElementById("orders").prepend(tr);
+            }
+            tr.replaceChildren();
+            cell(tr, order.id);
+            cell(tr, users.get(order.userId)?.name ?? order.userId);
+            cell(tr, products.get(order.productId)?.name ?? order.productId);
+            cell(tr, order.quantity);
+            cell(tr, LABELS[order.status]);
+            const actions = cell(tr, "");
+            for (const [status, label] of ACTIONS[order.status]) {
+                const button = document.createElement("button");
+                button.textContent = label;
+                button.onclick = () => changeStatus(order.id, status);
+                actions.appendChild(button);
+            }
+            const link = document.createElement("a");
+            link.href = `/order.html?id=${order.id}`;
+            link.target = "_blank";
+            link.textContent = " Suivre";
+            actions.appendChild(link);
+        }
+
+        function log(event, data) {
+            const line = document.createElement("div");
+            line.textContent = `${new Date().toLocaleTimeString()} ${event} ${data}`;
+            document.getElementById("log").prepend(line);
+        }
+
+        async function changeStatus(id, status) {
+            const res = await fetch(`/orders/${id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status }),
+            });
+            if (!res.ok) alert((await res.json()).error);
+        }
+
+        document.getElementById("form").onsubmit = async (e) => {
+            e.preventDefault();
+            const errorEl = document.getElementById("error");
+            errorEl.textContent = "";
+            const res = await fetch("/orders", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    userId: Number(document.getElementById("user").value),
+                    productId: Number(document.getElementById("product").value),
+                    quantity: Number(document.getElementById("quantity").value),
+                }),
+            });
+            // pas de rendu ici : la commande arrive par le flux SSE
+            if (!res.ok) errorEl.textContent = (await res.json()).error;
+        };
+
+        async function init() {
+            const [userList, productList, orderList] = await Promise.all(
+                ["/users", "/products", "/orders"].map((url) => fetch(url).then((res) => res.json())));
+
+            for (const user of userList) {
+                users.set(user.id, user);
+                document.getElementById("user").add(new Option(user.name, user.id));
+            }
+            for (const product of productList) {
+                renderProduct(product);
+                document.getElementById("product").add(new Option(product.name, product.id));
+            }
+            for (const order of orderList) renderOrder(order);
+
+            // une seule connexion pour tous les événements de la boutique
+            const source = new EventSource("/stream");
+            const stateEl = document.getElementById("state");
+            source.onopen = () => stateEl.textContent = "connecté";
+            source.onerror = () => stateEl.textContent = "coupure, reconnexion…";
+
+            for (const name of ["order-created", "order-updated", "order-cancelled"]) {
+                source.addEventListener(name, (e) => {
+                    log(name, e.data);
+                    renderOrder(JSON.parse(e.data));
+                });
+            }
+            source.addEventListener("stock-updated", (e) => {
+                log("stock-updated", e.data);
+                renderProduct(JSON.parse(e.data));
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>

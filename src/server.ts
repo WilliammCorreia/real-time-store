@@ -4,6 +4,7 @@ import { seed } from "./db";
 import { usersRouter } from "./users";
 import { productsRouter } from "./products";
 import { ordersRouter, resumeDeliveries } from "./orders";
+import { globalStream } from "./sse";
 
 const app = express();
 app.use(cors());
@@ -13,6 +14,9 @@ app.use(express.static("public"));
 app.use("/users", usersRouter);
 app.use("/products", productsRouter);
 app.use("/orders", ordersRouter);
+
+// flux SSE de toute la boutique : commandes et stock
+app.get("/stream", globalStream);
 
 async function start(): Promise<void> {
     await seed();
