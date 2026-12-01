@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "./db";
-import { broadcast } from "./sse";
+import { broadcast, orderStream } from "./sse";
 import type { Order, Product, Status, User } from "./types";
 
 const DELIVERY_DELAY = 20_000; // F5 : livrée 20 s après l'expédition
@@ -50,11 +50,11 @@ async function setStatus(index: number, order: Order, status: Status): Promise<O
     await db.push(`/orders[${index}]`, updated);
 
     if (status === "cancelled") {
-        broadcast("order-cancelled", updated);
+        broadcast("order-cancelled", updated, updated.id);
         // F4 : le stock est rendu au produit
         await changeStock(updated.productId, updated.quantity);
     } else {
-        broadcast("order-updated", updated);
+        broadcast("order-updated", updated, updated.id);
     }
 
     if (status === "shipped") scheduleDelivery(updated.id);
@@ -103,6 +103,8 @@ ordersRouter.get("/:id", async (req, res) => {
     res.status(200).json(order);
 });
 
+ordersRouter.get("/:id/stream", orderStream);
+
 ordersRouter.post("/", async (req, res) => {
     const data = parseBody(req.body);
     if (!data) {
@@ -133,7 +135,7 @@ ordersRouter.post("/", async (req, res) => {
         createdAt: new Date().toISOString(),
     };
     await db.push("/orders[]", order);
-    broadcast("order-created", order);
+    broadcast("order-created", order, order.id);
     await changeStock(product.id, -data.quantity);
     res.status(201).json(order);
 });

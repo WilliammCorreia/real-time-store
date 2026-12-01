@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Suivi de commande</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+        .steps { display: flex; gap: .5rem; margin: 1.5rem 0; }
+        .step { flex: 1; padding: .8rem; text-align: center; border-radius: 6px; background: #eee; color: #777; }
+        .step.done { background: #d7f0dd; color: #1b5e20; }
+        .step.current { background: #2e7d32; color: #fff; font-weight: bold; }
+        .cancelled { padding: .8rem; border-radius: 6px; background: #fde0e0; color: #b00020; font-weight: bold; }
+        .stats { color: #555; }
+        #log { font-family: monospace; font-size: .85rem; background: #f5f5f5; padding: .5rem; }
+    </style>
+</head>
+<body>
+    <p><a href="/">← Boutique</a></p>
+    <h1 id="title">Suivi de commande</h1>
+    <p id="details"></p>
+    <div id="status"></div>
+    <p class="stats">Flux SSE : <strong id="state">connexion…</strong></p>
+
+    <h2>Événements reçus</h2>
+    <div id="log"></div>
+
+    <script>
+        const STEPS = [["preparing", "En préparation"], ["shipped", "Expédiée"], ["delivered", "Livrée"]];
+
+        const id = Number(new URLSearchParams(location.search).get("id"));
+        const statusEl = document.getElementById("status");
+        const stateEl = document.getElementById("state");
+
+        function render(order) {
+            statusEl.replaceChildren();
+            if (order.status === "cancelled") {
+                statusEl.className = "cancelled";
+                statusEl.textContent = "Commande annulée";
+                return;
+            }
+            statusEl.className = "steps";
+            const current = STEPS.findIndex(([status]) => status === order.status);
+            STEPS.forEach(([, label], i) => {
+                const div = document.createElement("div");
+                div.className = i < current ? "step done" : i === current ? "step current" : "step";
+                div.textContent = label;
+                statusEl.appendChild(div);
+            });
+        }
+
+        function log(event, data) {
+            const line = document.createElement("div");
+            line.textContent = `${new Date().toLocaleTimeString()} ${event} ${data}`;
+            document.getElementById("log").prepend(line);
+        }
+
+        async function init() {
+            const res = await fetch(`/orders/${id}`);
+            if (!res.ok) {
+                document.getElementById("title").textContent = "Commande introuvable";
+                stateEl.textContent = "aucun";
+                return;
+            }
+            const order = await res.json();
+            const product = await fetch(`/products/${order.productId}`).then((r) => r.json());
+            document.getElementById("title").textContent = `Commande n°${order.id}`;
+            document.getElementById("details").textContent =
+                `${order.quantity} × ${product.name} — passée le ${new Date(order.createdAt).toLocaleString()}`;
+            render(order);
+
+            // le serveur n'envoie que les événements de cette commande
+            const source = new EventSource(`/orders/${id}/stream`);
+            source.onopen = () => stateEl.textContent = "connecté";
+            source.onerror = () => stateEl.textContent = "coupure, reconnexion…";
+
+            for (const name of ["order-updated", "order-cancelled"]) {
+                source.addEventListener(name, (e) => {
+                    log(name, e.data);
+                    render(JSON.parse(e.data));
+                });
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
